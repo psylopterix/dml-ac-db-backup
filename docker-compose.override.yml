@@ -34,21 +34,25 @@ services:
         run_backup() {
           local tag="$$1"
           local ts="$$(date +%Y%m%d_%H%M%S)"
-          local tmp="/backups/.ac_backup_$${ts}_$${tag}.tmp"
-          local out="/backups/ac_backup_$${ts}_$${tag}.sql.gz"
-          if MYSQL_PWD="$$DB_PASSWORD" mysqldump -h "$$DB_HOST" -u "$$DB_USER" --databases $$BACKUP_DATABASES --routines --triggers --single-transaction | gzip > "$$tmp" && [ -s "$$tmp" ]; then
-            mv "$$tmp" "$$out"
-            echo "[BACKUP] Saved: $$out"
-          else
-            rm -f "$$tmp"
-            echo "[BACKUP] ERROR creating backup ($$tag)!" >&2
-          fi
+          for db in $$BACKUP_DATABASES; do
+            local tmp="/backups/.tmp_$${ts}_$${db}_$${tag}.sql.gz"
+            local out="/backups/$${ts}_$${db}_$${tag}.sql.gz"
+            if MYSQL_PWD="$$DB_PASSWORD" mysqldump -h "$$DB_HOST" -u "$$DB_USER" "$$db" --routines --triggers --single-transaction | gzip > "$$tmp" && [ -s "$$tmp" ]; then
+              mv "$$tmp" "$$out"
+              echo "[BACKUP] Saved: $$out"
+            else
+              rm -f "$$tmp"
+              echo "[BACKUP] ERROR creating backup ($$tag, $$db)!" >&2
+            fi
+          done
         }
         trap 'echo "[BACKUP] SIGTERM received! Running shutdown backup..."; run_backup stop; exit 0' SIGTERM
         echo "[BACKUP] Service started (interval: $${BACKUP_FREQUENCY}s, retention: $${RETENTION_DAYS}d, min-keep: $${MIN_KEEP})..."
         while true; do
           run_backup timer
-          ls -1t /backups/ac_backup_*.sql* 2>/dev/null | tail -n +$$((MIN_KEEP + 1)) | xargs -r -I{} find "{}" -mtime +$${RETENTION_DAYS} -delete
+          for db in $$BACKUP_DATABASES; do
+            ls -1t /backups/*_$${db}_timer.sql* /backups/*_$${db}_stop.sql* 2>/dev/null | tail -n +$$((MIN_KEEP + 1)) | xargs -r -I{} find "{}" -mtime +$${RETENTION_DAYS} -delete
+          done
           sleep $${BACKUP_FREQUENCY} &
           wait $$!
         done

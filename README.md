@@ -5,10 +5,10 @@ Designed as a drop-in sidecar add-on for **Dad's MMO Lab (DML)** AzerothCore set
 
 ## Features
 - **Zero custom image build:** Uses the official `mysql:8.4` image directly.
-- **Consistent live snapshots:** Uses `--single-transaction --routines --triggers` and compresses on-the-fly with `gzip` (`ac_backup_YYYYMMDD_HHMMSS_timer.sql.gz`).
-- **Atomic writes:** Writes to a hidden `.tmp` file first and renames only after `mysqldump` and `gzip` succeed (`set -o pipefail`), preventing half-written or empty archives on disk/power errors.
-- **Express shutdown backup (`SIGTERM`):** Traps `docker compose down` / `docker stop` (`stop_grace_period: 30s`) and immediately creates a final `*_stop.sql.gz` snapshot before the container exits.
-- **Minimum retention guard (`MIN_KEEP`):** Deletes backups older than `RETENTION_DAYS`, **but always preserves at least the newest `MIN_KEEP` backups** (default: `10`) even if your server was offline for weeks.
+- **One archive per database:** Uses `--single-transaction --routines --triggers` and compresses each database separately with `gzip` (`YYYYMMDD_HHMMSS_<db>_timer.sql.gz`). Single-DB dumps work with `mysql < target_db` and Dad's MMO Lab's `wow-manage.sh` restore menu.
+- **Atomic writes:** Writes to a hidden `.tmp_...sql.gz` file first and renames only after `mysqldump` and `gzip` succeed (`set -o pipefail`), preventing half-written or empty archives on disk/power errors.
+- **Express shutdown backup (`SIGTERM`):** Traps `docker compose down` / `docker stop` (`stop_grace_period: 30s`) and immediately creates a final `*_stop.sql.gz` snapshot for each database before the container exits.
+- **Minimum retention guard (`MIN_KEEP`):** Deletes backups older than `RETENTION_DAYS`, **but always preserves at least the newest `MIN_KEEP` backups per database** (default: `10`) even if your server was offline for weeks.
 
 ---
 
@@ -60,12 +60,12 @@ Backups will be saved to `BACKUP_HOST_DIR` (default: `./backups/`).
 | `DOCKER_DB_BACKUP_DATABASES` | `acore_auth acore_characters acore_playerbots` | Space-separated list of databases to back up |
 | `DOCKER_DB_BACKUP_FREQUENCY` | `3600` | Interval between scheduled backups in seconds |
 | `DOCKER_DB_RETENTION_DAYS` | `7` | Delete backups older than this many days |
-| `DOCKER_DB_BACKUP_MIN_KEEP` | `10` | Minimum number of newest backups to always keep |
+| `DOCKER_DB_BACKUP_MIN_KEEP` | `10` | Minimum number of newest backups to always keep, per database |
 
 ---
 
 ## Restoring a Backup
-To restore any `.sql.gz` archive into a running `ac-database` container:
+To restore any `.sql.gz` archive into a running `ac-database` container, pass the matching target database (here `acore_characters`) to `mysql`:
 ```bash
-gunzip -c backups/ac_backup_YYYYMMDD_HHMMSS_timer.sql.gz | docker exec -i ac-database mysql -uroot -p<YOUR_PASSWORD>
+gunzip -c backups/YYYYMMDD_HHMMSS_acore_characters_timer.sql.gz | docker exec -i ac-database mysql -uroot -p acore_characters
 ```
